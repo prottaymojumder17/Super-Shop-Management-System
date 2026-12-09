@@ -3,7 +3,6 @@
 #include <time.h>
 #include <conio.h>
 #include <direct.h>
-#include <sys/stat.h>
 
 #define MAX_PRODUCTS 100
 #define MAX_CART 20
@@ -76,6 +75,7 @@ struct User managers[MAX_USERS];
 struct User customers[MAX_USERS];
 struct Coupon coupons[MAX_COUPONS];
 
+char ownerPass[30] = "owner123";
 int productCount = 0;
 int saleCount = 0;
 int purchaseCount = 0;
@@ -86,22 +86,13 @@ int couponCount = 0;
 char today[20];
 char currentUser[30] = "";
 int currentRole = 0; // 1 = Owner, 2 = Manager, 3 = Customer
-char dataDir[100] = "data";
+char dataDir[100] = "../data";
 
 void saveAllData();
 
 void initDataFolder()
 {
-    struct stat st;
-    // Check if running from 'src' subfolder so folder is created inside 'final_project'
-    if (stat("../src", &st) == 0 && S_ISDIR(st.st_mode))
-    {
-        strcpy(dataDir, "../data");
-    }
-    else
-    {
-        strcpy(dataDir, "data");
-    }
+    strcpy(dataDir, "../data");
     _mkdir(dataDir);
 }
 
@@ -494,7 +485,6 @@ void showAlerts()
     }
 }
 
-// ================= COUPON MANAGEMENT =================
 void addCoupon()
 {
     struct Coupon c;
@@ -592,7 +582,6 @@ void removeCoupon()
         printf("Removal cancelled.\n");
     }
 }
-// =====================================================
 
 void addToCart()
 {
@@ -1185,6 +1174,112 @@ void myOrderHistory()
     }
 }
 
+void changePassword()
+{
+    char oldPass[30], newPass[30], confirmPass[30];
+    int i;
+
+    printf("\n--- Change Password ---\n");
+    printf("Enter Current Password: ");
+    getPassword(oldPass, sizeof(oldPass));
+
+    if (currentRole == 1)
+    {
+        if (strcmp(oldPass, ownerPass) != 0)
+        {
+            printf("Incorrect current password!\n");
+            return;
+        }
+    }
+    else if (currentRole == 2)
+    {
+        if (strcmp(currentUser, "manager") == 0)
+        {
+            printf("Default manager password cannot be changed. Please use a registered manager account.\n");
+            return;
+        }
+        int found = 0;
+        for (i = 0; i < managerCount; i++)
+        {
+            if (strcmp(managers[i].username, currentUser) == 0 &&
+                strcmp(managers[i].password, oldPass) == 0)
+            {
+                found = 1;
+                break;
+            }
+        }
+        if (!found)
+        {
+            printf("Incorrect current password!\n");
+            return;
+        }
+    }
+    else if (currentRole == 3)
+    {
+        int found = 0;
+        for (i = 0; i < customerCount; i++)
+        {
+            if (strcmp(customers[i].username, currentUser) == 0 &&
+                strcmp(customers[i].password, oldPass) == 0)
+            {
+                found = 1;
+                break;
+            }
+        }
+        if (!found)
+        {
+            printf("Incorrect current password!\n");
+            return;
+        }
+    }
+
+    printf("Enter New Password: ");
+    getPassword(newPass, sizeof(newPass));
+    if (strlen(newPass) == 0)
+    {
+        printf("Password cannot be empty.\n");
+        return;
+    }
+
+    printf("Confirm New Password: ");
+    getPassword(confirmPass, sizeof(confirmPass));
+    if (strcmp(newPass, confirmPass) != 0)
+    {
+        printf("New passwords do not match!\n");
+        return;
+    }
+
+    if (currentRole == 1)
+    {
+        strcpy(ownerPass, newPass);
+    }
+    else if (currentRole == 2)
+    {
+        for (i = 0; i < managerCount; i++)
+        {
+            if (strcmp(managers[i].username, currentUser) == 0)
+            {
+                strcpy(managers[i].password, newPass);
+                break;
+            }
+        }
+    }
+    else if (currentRole == 3)
+    {
+        for (i = 0; i < customerCount; i++)
+        {
+            if (strcmp(customers[i].username, currentUser) == 0)
+            {
+                strcpy(customers[i].password, newPass);
+                break;
+            }
+        }
+    }
+
+    saveAllData();
+    printf("Password changed successfully!\n");
+}
+
 void registerManager()
 {
     char user[30], pass[30];
@@ -1327,6 +1422,14 @@ void saveAllData()
     char path[150];
     int i, j;
 
+    getFilePath(path, "owner.txt");
+    fp = fopen(path, "w");
+    if (fp != NULL)
+    {
+        fprintf(fp, "%s\n", ownerPass);
+        fclose(fp);
+    }
+
     getFilePath(path, "products.txt");
     fp = fopen(path, "w");
     if (fp != NULL)
@@ -1416,13 +1519,24 @@ void loadAllData()
     char path[150];
     int j;
 
-    const char *files[] = {"products.txt", "purchases.txt", "sales.txt", "managers.txt", "customers.txt", "coupons.txt"};
-    for (j = 0; j < 6; j++)
+    const char *files[] = {"owner.txt", "products.txt", "purchases.txt", "sales.txt", "managers.txt", "customers.txt", "coupons.txt"};
+    for (j = 0; j < 7; j++)
     {
         getFilePath(path, files[j]);
         fp = fopen(path, "a");
         if (fp != NULL)
             fclose(fp);
+    }
+
+    getFilePath(path, "owner.txt");
+    fp = fopen(path, "r");
+    if (fp != NULL)
+    {
+        if (fscanf(fp, "%29[^\n]\n", ownerPass) != 1 || strlen(ownerPass) == 0)
+        {
+            strcpy(ownerPass, "owner123");
+        }
+        fclose(fp);
     }
 
     productCount = 0;
@@ -1550,7 +1664,7 @@ int ownerLogin()
         getLine(user, sizeof(user));
         printf("Owner Password: ");
         getPassword(pass, sizeof(pass));
-        if (strcmp(user, "owner") == 0 && strcmp(pass, "owner123") == 0)
+        if (strcmp(user, "owner") == 0 && strcmp(pass, ownerPass) == 0)
         {
             strcpy(currentUser, user);
             currentRole = 1;
@@ -1642,6 +1756,7 @@ void ownerMenu()
         printf("15. View All Managers\n");
         printf("16. Remove Manager\n");
         printf("17. View All Coupons\n");
+        printf("18. Change Password\n");
         printf(" 0. Logout\n");
         printf("Choose: ");
         choice = getInt();
@@ -1679,6 +1794,8 @@ void ownerMenu()
             removeManager();
         else if (choice == 17)
             viewAllCoupons();
+        else if (choice == 18)
+            changePassword();
         else if (choice != 0)
             printf("Invalid choice.\n");
     } while (choice != 0);
@@ -1704,6 +1821,7 @@ void managerMenu()
         printf("10. Set / Add Coupon\n");
         printf("11. View All Coupons\n");
         printf("12. Remove Coupon\n");
+        printf("13. Change Password\n");
         printf(" 0. Logout\n");
         printf("Choose: ");
         choice = getInt();
@@ -1731,6 +1849,8 @@ void managerMenu()
             viewAllCoupons();
         else if (choice == 12)
             removeCoupon();
+        else if (choice == 13)
+            changePassword();
         else if (choice != 0)
             printf("Invalid choice.\n");
     } while (choice != 0);
@@ -1750,6 +1870,7 @@ void customerMenu()
         printf("4. Shop & Checkout (Cart)\n");
         printf("5. My Purchase History\n");
         printf("6. Lookup My Invoice by Sale ID\n");
+        printf("7. Change Password\n");
         printf("0. Logout\n");
         printf("Choose: ");
         choice = getInt();
@@ -1765,6 +1886,8 @@ void customerMenu()
             myOrderHistory();
         else if (choice == 6)
             lookupSale();
+        else if (choice == 7)
+            changePassword();
         else if (choice != 0)
             printf("Invalid choice.\n");
     } while (choice != 0);
