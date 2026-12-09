@@ -2,7 +2,6 @@
 #include <string.h>
 #include <time.h>
 #include <conio.h>
-#include <direct.h>
 
 #define MAX_PRODUCTS 100
 #define MAX_CART 20
@@ -86,20 +85,8 @@ int couponCount = 0;
 char today[20];
 char currentUser[30] = "";
 int currentRole = 0; // 1 = Owner, 2 = Manager, 3 = Customer
-char dataDir[100] = "../data";
 
 void saveAllData();
-
-void initDataFolder()
-{
-    strcpy(dataDir, "../data");
-    _mkdir(dataDir);
-}
-
-void getFilePath(char *dest, const char *filename)
-{
-    sprintf(dest, "%s/%s", dataDir, filename);
-}
 
 void setTodayDateAuto()
 {
@@ -752,12 +739,11 @@ void removeCartItem()
 
 void saveInvoiceToFile(struct Sale s)
 {
-    char filename[50], filepath[150];
+    char filename[50];
     FILE *fp;
     int i;
     sprintf(filename, "invoice_%d.txt", s.saleId);
-    getFilePath(filepath, filename);
-    fp = fopen(filepath, "w");
+    fp = fopen(filename, "w");
     if (fp != NULL)
     {
         fprintf(fp, "================ CUSTOMER INVOICE ================\n");
@@ -779,7 +765,7 @@ void saveInvoiceToFile(struct Sale s)
         fprintf(fp, "Change   : %.2f\n", s.change);
         fprintf(fp, "Thank you for shopping with us!\n");
         fclose(fp);
-        printf("Receipt saved at '%s'\n", filepath);
+        printf("Receipt saved as '%s'\n", filename);
     }
 }
 
@@ -1419,19 +1405,16 @@ void registerCustomer()
 void saveAllData()
 {
     FILE *fp;
-    char path[150];
     int i, j;
 
-    getFilePath(path, "owner.txt");
-    fp = fopen(path, "w");
+    fp = fopen("owner.txt", "w");
     if (fp != NULL)
     {
         fprintf(fp, "%s\n", ownerPass);
         fclose(fp);
     }
 
-    getFilePath(path, "products.txt");
-    fp = fopen(path, "w");
+    fp = fopen("products.txt", "w");
     if (fp != NULL)
     {
         for (i = 0; i < productCount; i++)
@@ -1444,8 +1427,7 @@ void saveAllData()
         fclose(fp);
     }
 
-    getFilePath(path, "purchases.txt");
-    fp = fopen(path, "w");
+    fp = fopen("purchases.txt", "w");
     if (fp != NULL)
     {
         for (i = 0; i < purchaseCount; i++)
@@ -1458,8 +1440,7 @@ void saveAllData()
         fclose(fp);
     }
 
-    getFilePath(path, "sales.txt");
-    fp = fopen(path, "w");
+    fp = fopen("sales.txt", "w");
     if (fp != NULL)
     {
         for (i = 0; i < saleCount; i++)
@@ -1478,8 +1459,7 @@ void saveAllData()
         fclose(fp);
     }
 
-    getFilePath(path, "managers.txt");
-    fp = fopen(path, "w");
+    fp = fopen("managers.txt", "w");
     if (fp != NULL)
     {
         for (i = 0; i < managerCount; i++)
@@ -1489,8 +1469,7 @@ void saveAllData()
         fclose(fp);
     }
 
-    getFilePath(path, "customers.txt");
-    fp = fopen(path, "w");
+    fp = fopen("customers.txt", "w");
     if (fp != NULL)
     {
         for (i = 0; i < customerCount; i++)
@@ -1500,8 +1479,7 @@ void saveAllData()
         fclose(fp);
     }
 
-    getFilePath(path, "coupons.txt");
-    fp = fopen(path, "w");
+    fp = fopen("coupons.txt", "w");
     if (fp != NULL)
     {
         for (i = 0; i < couponCount; i++)
@@ -1516,20 +1494,17 @@ void saveAllData()
 void loadAllData()
 {
     FILE *fp;
-    char path[150];
     int j;
 
     const char *files[] = {"owner.txt", "products.txt", "purchases.txt", "sales.txt", "managers.txt", "customers.txt", "coupons.txt"};
     for (j = 0; j < 7; j++)
     {
-        getFilePath(path, files[j]);
-        fp = fopen(path, "a");
+        fp = fopen(files[j], "a");
         if (fp != NULL)
             fclose(fp);
     }
 
-    getFilePath(path, "owner.txt");
-    fp = fopen(path, "r");
+    fp = fopen("owner.txt", "r");
     if (fp != NULL)
     {
         if (fscanf(fp, "%29[^\n]\n", ownerPass) != 1 || strlen(ownerPass) == 0)
@@ -1540,8 +1515,7 @@ void loadAllData()
     }
 
     productCount = 0;
-    getFilePath(path, "products.txt");
-    fp = fopen(path, "r");
+    fp = fopen("products.txt", "r");
     if (fp != NULL)
     {
         while (productCount < MAX_PRODUCTS &&
@@ -1560,8 +1534,7 @@ void loadAllData()
     }
 
     purchaseCount = 0;
-    getFilePath(path, "purchases.txt");
-    fp = fopen(path, "r");
+    fp = fopen("purchases.txt", "r");
     if (fp != NULL)
     {
         while (purchaseCount < MAX_PURCHASES &&
@@ -1570,7 +1543,7 @@ void loadAllData()
                       &purchases[purchaseCount].productId,
                       &purchases[purchaseCount].quantity,
                       purchases[purchaseCount].supplier,
-                      purchases[purchaseCount].date) == 5)
+                      &purchases[purchaseCount].date) == 5)
         {
             purchaseCount++;
         }
@@ -1578,8 +1551,7 @@ void loadAllData()
     }
 
     saleCount = 0;
-    getFilePath(path, "sales.txt");
-    fp = fopen(path, "r");
+    fp = fopen("sales.txt", "r");
     if (fp != NULL)
     {
         while (saleCount < MAX_SALES &&
@@ -1608,8 +1580,7 @@ void loadAllData()
     }
 
     managerCount = 0;
-    getFilePath(path, "managers.txt");
-    fp = fopen(path, "r");
+    fp = fopen("managers.txt", "r");
     if (fp != NULL)
     {
         while (managerCount < MAX_USERS &&
@@ -1623,8 +1594,7 @@ void loadAllData()
     }
 
     customerCount = 0;
-    getFilePath(path, "customers.txt");
-    fp = fopen(path, "r");
+    fp = fopen("customers.txt", "r");
     if (fp != NULL)
     {
         while (customerCount < MAX_USERS &&
@@ -1638,8 +1608,7 @@ void loadAllData()
     }
 
     couponCount = 0;
-    getFilePath(path, "coupons.txt");
-    fp = fopen(path, "r");
+    fp = fopen("coupons.txt", "r");
     if (fp != NULL)
     {
         while (couponCount < MAX_COUPONS &&
@@ -1898,7 +1867,6 @@ void customerMenu()
 int main()
 {
     int choice;
-    initDataFolder();
     setTodayDateAuto();
     loadAllData();
 
@@ -1957,6 +1925,6 @@ int main()
     } while (choice != 0);
 
     saveAllData();
-    printf("All data saved in '%s/' folder. Goodbye!\n", dataDir);
+    printf("All data saved. Goodbye!\n");
     return 0;
 }
