@@ -1,12 +1,16 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <conio.h>
+#include <direct.h>
+#include <sys/stat.h>
 
 #define MAX_PRODUCTS 100
 #define MAX_CART 20
 #define MAX_SALES 200
 #define MAX_PURCHASES 200
 #define MAX_USERS 50
+#define MAX_COUPONS 30
 #define LOW_STOCK 10
 
 struct Product
@@ -32,6 +36,7 @@ struct Sale
 {
     int saleId;
     char date[20];
+    char customerUsername[30];
     int itemCount;
     struct CartItem items[MAX_CART];
     float subtotal;
@@ -56,12 +61,20 @@ struct User
     char password[30];
 };
 
+struct Coupon
+{
+    char code[20];
+    float discountPercent;
+    float minSpend;
+};
+
 struct Product products[MAX_PRODUCTS];
 struct Sale sales[MAX_SALES];
 struct Purchase purchases[MAX_PURCHASES];
 struct CartItem cart[MAX_CART];
 struct User managers[MAX_USERS];
 struct User customers[MAX_USERS];
+struct Coupon coupons[MAX_COUPONS];
 
 int productCount = 0;
 int saleCount = 0;
@@ -69,9 +82,33 @@ int purchaseCount = 0;
 int cartCount = 0;
 int managerCount = 0;
 int customerCount = 0;
+int couponCount = 0;
 char today[20];
+char currentUser[30] = "";
+int currentRole = 0; // 1 = Owner, 2 = Manager, 3 = Customer
+char dataDir[100] = "data";
 
 void saveAllData();
+
+void initDataFolder()
+{
+    struct stat st;
+    // Check if running from 'src' subfolder so folder is created inside 'final_project'
+    if (stat("../src", &st) == 0 && S_ISDIR(st.st_mode))
+    {
+        strcpy(dataDir, "../data");
+    }
+    else
+    {
+        strcpy(dataDir, "data");
+    }
+    _mkdir(dataDir);
+}
+
+void getFilePath(char *dest, const char *filename)
+{
+    sprintf(dest, "%s/%s", dataDir, filename);
+}
 
 void setTodayDateAuto()
 {
@@ -98,6 +135,35 @@ void getLine(char *str, int size)
         if (len > 0 && str[len - 1] == '\n')
         {
             str[len - 1] = '\0';
+        }
+    }
+}
+
+void getPassword(char *pass, int maxLen)
+{
+    int i = 0;
+    char ch;
+    while (1)
+    {
+        ch = _getch();
+        if (ch == '\r' || ch == '\n')
+        {
+            pass[i] = '\0';
+            printf("\n");
+            break;
+        }
+        else if (ch == '\b' || ch == 127)
+        {
+            if (i > 0)
+            {
+                i--;
+                printf("\b \b");
+            }
+        }
+        else if (i < maxLen - 1 && ch >= 32 && ch <= 126)
+        {
+            pass[i++] = ch;
+            printf("*");
         }
     }
 }
@@ -153,6 +219,19 @@ int findInCart(int id)
     for (i = 0; i < cartCount; i++)
     {
         if (cart[i].productId == id)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int findCoupon(const char *code)
+{
+    int i;
+    for (i = 0; i < couponCount; i++)
+    {
+        if (strcmp(coupons[i].code, code) == 0)
         {
             return i;
         }
@@ -415,6 +494,106 @@ void showAlerts()
     }
 }
 
+// ================= COUPON MANAGEMENT =================
+void addCoupon()
+{
+    struct Coupon c;
+    if (couponCount >= MAX_COUPONS)
+    {
+        printf("Coupon storage is full.\n");
+        return;
+    }
+    printf("\n--- Add New Coupon ---\n");
+    printf("Enter Coupon Code (e.g. EID10, SAVE20): ");
+    getLine(c.code, sizeof(c.code));
+
+    if (strlen(c.code) == 0)
+    {
+        printf("Coupon code cannot be empty.\n");
+        return;
+    }
+    if (findCoupon(c.code) != -1)
+    {
+        printf("Coupon '%s' already exists.\n", c.code);
+        return;
+    }
+    printf("Enter Discount Percentage (1 to 100): ");
+    c.discountPercent = getFloat();
+    while (c.discountPercent <= 0 || c.discountPercent > 100)
+    {
+        printf("Invalid percentage. Enter between 1 and 100: ");
+        c.discountPercent = getFloat();
+    }
+    printf("Enter Minimum Purchase Amount (0 for no minimum): ");
+    c.minSpend = getFloat();
+    while (c.minSpend < 0)
+    {
+        printf("Minimum spend cannot be negative. Enter again: ");
+        c.minSpend = getFloat();
+    }
+
+    coupons[couponCount] = c;
+    couponCount++;
+    saveAllData();
+    printf("Coupon '%s' (%.1f%% off, Min Spend: %.2f) added successfully!\n",
+           c.code, c.discountPercent, c.minSpend);
+}
+
+void viewAllCoupons()
+{
+    int i;
+    if (couponCount == 0)
+    {
+        printf("\nNo active coupons available right now.\n");
+        return;
+    }
+    printf("\n--- Available Coupons ---\n");
+    printf("%-5s %-18s %12s %15s\n", "No", "Coupon Code", "Discount(%)", "Min Spend");
+    printf("-----------------------------------------------------\n");
+    for (i = 0; i < couponCount; i++)
+    {
+        printf("%-5d %-18s %11.1f%% %15.2f\n",
+               i + 1, coupons[i].code, coupons[i].discountPercent, coupons[i].minSpend);
+    }
+}
+
+void removeCoupon()
+{
+    char code[20], confirm;
+    int pos, i;
+    if (couponCount == 0)
+    {
+        printf("\nNo coupons available to remove.\n");
+        return;
+    }
+    viewAllCoupons();
+    printf("Enter Coupon Code to remove: ");
+    getLine(code, sizeof(code));
+    pos = findCoupon(code);
+    if (pos == -1)
+    {
+        printf("Coupon '%s' not found.\n", code);
+        return;
+    }
+    printf("Remove coupon '%s'? (y/n): ", code);
+    confirm = getChar();
+    if (confirm == 'y' || confirm == 'Y')
+    {
+        for (i = pos; i < couponCount - 1; i++)
+        {
+            coupons[i] = coupons[i + 1];
+        }
+        couponCount--;
+        saveAllData();
+        printf("Coupon '%s' removed successfully.\n", code);
+    }
+    else
+    {
+        printf("Removal cancelled.\n");
+    }
+}
+// =====================================================
+
 void addToCart()
 {
     int id, qty, pos, inCart, existingQty;
@@ -515,9 +694,9 @@ void showCart()
     subtotal = getSubtotal();
     discount = getDiscount(subtotal);
     printf("-------------------------------------------------------------\n");
-    printf("Subtotal : %.2f\n", subtotal);
-    printf("Discount : %.2f\n", discount);
-    printf("Payable  : %.2f\n", subtotal - discount);
+    printf("Subtotal        : %.2f\n", subtotal);
+    printf("Regular Discount: %.2f\n", discount);
+    printf("Payable         : %.2f\n", subtotal - discount);
 }
 
 void updateCartItem()
@@ -582,11 +761,46 @@ void removeCartItem()
     showCart();
 }
 
+void saveInvoiceToFile(struct Sale s)
+{
+    char filename[50], filepath[150];
+    FILE *fp;
+    int i;
+    sprintf(filename, "invoice_%d.txt", s.saleId);
+    getFilePath(filepath, filename);
+    fp = fopen(filepath, "w");
+    if (fp != NULL)
+    {
+        fprintf(fp, "================ CUSTOMER INVOICE ================\n");
+        fprintf(fp, "Sale ID  : %-8d Date: %s\n", s.saleId, s.date);
+        fprintf(fp, "Customer : %s\n", s.customerUsername);
+        fprintf(fp, "--------------------------------------------------\n");
+        fprintf(fp, "%-22s %5s %9s %10s\n", "Item", "Qty", "Price", "Total");
+        for (i = 0; i < s.itemCount; i++)
+        {
+            fprintf(fp, "%-22s %5d %9.2f %10.2f\n",
+                    s.items[i].name, s.items[i].quantity,
+                    s.items[i].price, s.items[i].quantity * s.items[i].price);
+        }
+        fprintf(fp, "--------------------------------------------------\n");
+        fprintf(fp, "Subtotal : %.2f\n", s.subtotal);
+        fprintf(fp, "Discount : %.2f\n", s.discount);
+        fprintf(fp, "Total    : %.2f\n", s.total);
+        fprintf(fp, "Paid     : %.2f\n", s.paid);
+        fprintf(fp, "Change   : %.2f\n", s.change);
+        fprintf(fp, "Thank you for shopping with us!\n");
+        fclose(fp);
+        printf("Receipt saved at '%s'\n", filepath);
+    }
+}
+
 void printInvoice(struct Sale s)
 {
     int i;
     printf("\n================ CUSTOMER INVOICE ================\n");
-    printf("Sale ID : %-8d Date: %s\n", s.saleId, s.date);
+    printf("Sale ID  : %-8d Date: %s\n", s.saleId, s.date);
+    printf("Customer : %s\n", s.customerUsername);
+    printf("--------------------------------------------------\n");
     printf("%-22s %5s %9s %10s\n", "Item", "Qty", "Price", "Total");
     for (i = 0; i < s.itemCount; i++)
     {
@@ -606,8 +820,10 @@ void printInvoice(struct Sale s)
 int checkout()
 {
     struct Sale s;
-    char confirm;
-    int i, pos;
+    char confirm, code[20];
+    int i, pos, cPos;
+    float couponDiscount = 0.0f;
+
     if (cartCount == 0)
     {
         printf("Cart is empty. Add items before checkout.\n");
@@ -620,8 +836,40 @@ int checkout()
     }
     s.subtotal = getSubtotal();
     s.discount = getDiscount(s.subtotal);
-    s.total = s.subtotal - s.discount;
     showCart();
+
+    if (couponCount > 0)
+    {
+        printf("Have a coupon code? Enter code (or press Enter to skip): ");
+        getLine(code, sizeof(code));
+        if (strlen(code) > 0)
+        {
+            cPos = findCoupon(code);
+            if (cPos == -1)
+            {
+                printf("Invalid coupon code! Proceeding without coupon.\n");
+            }
+            else if (s.subtotal < coupons[cPos].minSpend)
+            {
+                printf("Minimum spend %.2f required for '%s'. Proceeding without coupon.\n",
+                       coupons[cPos].minSpend, code);
+            }
+            else
+            {
+                couponDiscount = s.subtotal * (coupons[cPos].discountPercent / 100.0f);
+                s.discount += couponDiscount;
+                if (s.discount > s.subtotal)
+                {
+                    s.discount = s.subtotal;
+                }
+                printf("Coupon '%s' applied! Extra %.2f discount added.\n", code, couponDiscount);
+            }
+        }
+    }
+
+    s.total = s.subtotal - s.discount;
+    printf("Final Payable Amount: %.2f\n", s.total);
+
     printf("Confirm checkout? (y/n): ");
     confirm = getChar();
     if (confirm != 'y' && confirm != 'Y')
@@ -639,6 +887,21 @@ int checkout()
     s.change = s.paid - s.total;
     s.saleId = (saleCount == 0) ? 1001 : sales[saleCount - 1].saleId + 1;
     strcpy(s.date, today);
+
+    if (currentRole == 3)
+    {
+        strcpy(s.customerUsername, currentUser);
+    }
+    else
+    {
+        printf("Enter Customer Username (or press Enter for Walk-in): ");
+        getLine(s.customerUsername, sizeof(s.customerUsername));
+        if (strlen(s.customerUsername) == 0)
+        {
+            strcpy(s.customerUsername, "Walk-in");
+        }
+    }
+
     s.itemCount = cartCount;
     for (i = 0; i < cartCount; i++)
     {
@@ -654,6 +917,7 @@ int checkout()
     saleCount++;
     saveAllData();
     printInvoice(s);
+    saveInvoiceToFile(s);
     cartCount = 0;
     return 1;
 }
@@ -791,12 +1055,13 @@ void dailySalesReport()
         strcpy(date, today);
     }
     printf("\n--- Daily Sales Report (%s) ---\n", date);
-    printf("%-8s %6s %12s\n", "SaleID", "Items", "Total");
+    printf("%-8s %-18s %6s %12s\n", "SaleID", "Customer", "Items", "Total");
     for (i = 0; i < saleCount; i++)
     {
         if (strcmp(sales[i].date, date) == 0)
         {
-            printf("%-8d %6d %12.2f\n", sales[i].saleId, sales[i].itemCount, sales[i].total);
+            printf("%-8d %-18s %6d %12.2f\n",
+                   sales[i].saleId, sales[i].customerUsername, sales[i].itemCount, sales[i].total);
             count++;
             dayTotal += sales[i].total;
         }
@@ -878,6 +1143,11 @@ void lookupSale()
     {
         if (sales[i].saleId == id)
         {
+            if (currentRole == 3 && strcmp(sales[i].customerUsername, currentUser) != 0)
+            {
+                printf("Access Denied: This invoice belongs to another customer.\n");
+                return;
+            }
             printInvoice(sales[i]);
             found = 1;
         }
@@ -885,6 +1155,33 @@ void lookupSale()
     if (!found)
     {
         printf("Sale ID %d not found.\n", id);
+    }
+}
+
+void myOrderHistory()
+{
+    int i, count = 0;
+    float totalSpent = 0.0f;
+    printf("\n--- Purchase History for %s ---\n", currentUser);
+    printf("%-8s %-12s %6s %12s\n", "SaleID", "Date", "Items", "Total");
+    for (i = 0; i < saleCount; i++)
+    {
+        if (strcmp(sales[i].customerUsername, currentUser) == 0)
+        {
+            printf("%-8d %-12s %6d %12.2f\n",
+                   sales[i].saleId, sales[i].date, sales[i].itemCount, sales[i].total);
+            count++;
+            totalSpent += sales[i].total;
+        }
+    }
+    if (count == 0)
+    {
+        printf("You have not made any purchases yet.\n");
+    }
+    else
+    {
+        printf("------------------------------------------\n");
+        printf("Total Orders : %d | Total Spent: %.2f\n", count, totalSpent);
     }
 }
 
@@ -901,9 +1198,9 @@ void registerManager()
     printf("Enter Manager Username: ");
     getLine(user, sizeof(user));
 
-    if (strcmp(user, "owner") == 0 || strcmp(user, "manager") == 0)
+    if (strlen(user) == 0 || strcmp(user, "owner") == 0 || strcmp(user, "manager") == 0)
     {
-        printf("Username already exists.\n");
+        printf("Invalid or existing username.\n");
         return;
     }
     for (i = 0; i < managerCount; i++)
@@ -916,13 +1213,75 @@ void registerManager()
     }
 
     printf("Enter Manager Password: ");
-    getLine(pass, sizeof(pass));
+    getPassword(pass, sizeof(pass));
 
     strcpy(managers[managerCount].username, user);
     strcpy(managers[managerCount].password, pass);
     managerCount++;
     saveAllData();
     printf("Manager '%s' registered successfully!\n", user);
+}
+
+void viewAllManagers()
+{
+    int i;
+    printf("\n--- Registered Managers List ---\n");
+    printf("%-5s %-25s\n", "No", "Username");
+    printf("--------------------------------\n");
+    printf("%-5d %-25s (Default)\n", 1, "manager");
+    for (i = 0; i < managerCount; i++)
+    {
+        printf("%-5d %-25s\n", i + 2, managers[i].username);
+    }
+}
+
+void removeManager()
+{
+    char user[30], confirm;
+    int i, pos = -1;
+    if (managerCount == 0)
+    {
+        printf("No registered managers available to remove (default manager cannot be removed).\n");
+        return;
+    }
+    viewAllManagers();
+    printf("Enter Manager Username to remove: ");
+    getLine(user, sizeof(user));
+
+    if (strcmp(user, "manager") == 0)
+    {
+        printf("Default manager account cannot be removed.\n");
+        return;
+    }
+    for (i = 0; i < managerCount; i++)
+    {
+        if (strcmp(managers[i].username, user) == 0)
+        {
+            pos = i;
+            break;
+        }
+    }
+    if (pos == -1)
+    {
+        printf("Manager '%s' not found.\n", user);
+        return;
+    }
+    printf("Remove manager '%s'? (y/n): ", user);
+    confirm = getChar();
+    if (confirm == 'y' || confirm == 'Y')
+    {
+        for (i = pos; i < managerCount - 1; i++)
+        {
+            managers[i] = managers[i + 1];
+        }
+        managerCount--;
+        saveAllData();
+        printf("Manager '%s' removed successfully.\n", user);
+    }
+    else
+    {
+        printf("Removal cancelled.\n");
+    }
 }
 
 void registerCustomer()
@@ -938,6 +1297,11 @@ void registerCustomer()
     printf("Enter Username: ");
     getLine(user, sizeof(user));
 
+    if (strlen(user) == 0)
+    {
+        printf("Username cannot be empty.\n");
+        return;
+    }
     for (i = 0; i < customerCount; i++)
     {
         if (strcmp(customers[i].username, user) == 0)
@@ -948,7 +1312,7 @@ void registerCustomer()
     }
 
     printf("Enter Password: ");
-    getLine(pass, sizeof(pass));
+    getPassword(pass, sizeof(pass));
 
     strcpy(customers[customerCount].username, user);
     strcpy(customers[customerCount].password, pass);
@@ -960,8 +1324,11 @@ void registerCustomer()
 void saveAllData()
 {
     FILE *fp;
+    char path[150];
     int i, j;
-    fp = fopen("products.txt", "w");
+
+    getFilePath(path, "products.txt");
+    fp = fopen(path, "w");
     if (fp != NULL)
     {
         for (i = 0; i < productCount; i++)
@@ -973,7 +1340,9 @@ void saveAllData()
         }
         fclose(fp);
     }
-    fp = fopen("purchases.txt", "w");
+
+    getFilePath(path, "purchases.txt");
+    fp = fopen(path, "w");
     if (fp != NULL)
     {
         for (i = 0; i < purchaseCount; i++)
@@ -985,15 +1354,17 @@ void saveAllData()
         }
         fclose(fp);
     }
-    fp = fopen("sales.txt", "w");
+
+    getFilePath(path, "sales.txt");
+    fp = fopen(path, "w");
     if (fp != NULL)
     {
         for (i = 0; i < saleCount; i++)
         {
-            fprintf(fp, "%d|%s|%d|%.2f|%.2f|%.2f|%.2f|%.2f\n",
-                    sales[i].saleId, sales[i].date, sales[i].itemCount,
-                    sales[i].subtotal, sales[i].discount, sales[i].total,
-                    sales[i].paid, sales[i].change);
+            fprintf(fp, "%d|%s|%s|%d|%.2f|%.2f|%.2f|%.2f|%.2f\n",
+                    sales[i].saleId, sales[i].date, sales[i].customerUsername,
+                    sales[i].itemCount, sales[i].subtotal, sales[i].discount,
+                    sales[i].total, sales[i].paid, sales[i].change);
             for (j = 0; j < sales[i].itemCount; j++)
             {
                 fprintf(fp, "%d|%s|%d|%.2f\n",
@@ -1003,7 +1374,9 @@ void saveAllData()
         }
         fclose(fp);
     }
-    fp = fopen("managers.txt", "w");
+
+    getFilePath(path, "managers.txt");
+    fp = fopen(path, "w");
     if (fp != NULL)
     {
         for (i = 0; i < managerCount; i++)
@@ -1012,7 +1385,9 @@ void saveAllData()
         }
         fclose(fp);
     }
-    fp = fopen("customers.txt", "w");
+
+    getFilePath(path, "customers.txt");
+    fp = fopen(path, "w");
     if (fp != NULL)
     {
         for (i = 0; i < customerCount; i++)
@@ -1021,30 +1396,38 @@ void saveAllData()
         }
         fclose(fp);
     }
+
+    getFilePath(path, "coupons.txt");
+    fp = fopen(path, "w");
+    if (fp != NULL)
+    {
+        for (i = 0; i < couponCount; i++)
+        {
+            fprintf(fp, "%s|%.2f|%.2f\n",
+                    coupons[i].code, coupons[i].discountPercent, coupons[i].minSpend);
+        }
+        fclose(fp);
+    }
 }
 
 void loadAllData()
 {
     FILE *fp;
+    char path[150];
     int j;
-    fp = fopen("products.txt", "a");
-    if (fp != NULL)
-        fclose(fp);
-    fp = fopen("purchases.txt", "a");
-    if (fp != NULL)
-        fclose(fp);
-    fp = fopen("sales.txt", "a");
-    if (fp != NULL)
-        fclose(fp);
-    fp = fopen("managers.txt", "a");
-    if (fp != NULL)
-        fclose(fp);
-    fp = fopen("customers.txt", "a");
-    if (fp != NULL)
-        fclose(fp);
+
+    const char *files[] = {"products.txt", "purchases.txt", "sales.txt", "managers.txt", "customers.txt", "coupons.txt"};
+    for (j = 0; j < 6; j++)
+    {
+        getFilePath(path, files[j]);
+        fp = fopen(path, "a");
+        if (fp != NULL)
+            fclose(fp);
+    }
 
     productCount = 0;
-    fp = fopen("products.txt", "r");
+    getFilePath(path, "products.txt");
+    fp = fopen(path, "r");
     if (fp != NULL)
     {
         while (productCount < MAX_PRODUCTS &&
@@ -1061,8 +1444,10 @@ void loadAllData()
         }
         fclose(fp);
     }
+
     purchaseCount = 0;
-    fp = fopen("purchases.txt", "r");
+    getFilePath(path, "purchases.txt");
+    fp = fopen(path, "r");
     if (fp != NULL)
     {
         while (purchaseCount < MAX_PURCHASES &&
@@ -1077,20 +1462,23 @@ void loadAllData()
         }
         fclose(fp);
     }
+
     saleCount = 0;
-    fp = fopen("sales.txt", "r");
+    getFilePath(path, "sales.txt");
+    fp = fopen(path, "r");
     if (fp != NULL)
     {
         while (saleCount < MAX_SALES &&
-               fscanf(fp, "%d|%19[^|]|%d|%f|%f|%f|%f|%f\n",
+               fscanf(fp, "%d|%19[^|]|%29[^|]|%d|%f|%f|%f|%f|%f\n",
                       &sales[saleCount].saleId,
                       sales[saleCount].date,
+                      sales[saleCount].customerUsername,
                       &sales[saleCount].itemCount,
                       &sales[saleCount].subtotal,
                       &sales[saleCount].discount,
                       &sales[saleCount].total,
                       &sales[saleCount].paid,
-                      &sales[saleCount].change) == 8)
+                      &sales[saleCount].change) == 9)
         {
             for (j = 0; j < sales[saleCount].itemCount && j < MAX_CART; j++)
             {
@@ -1104,8 +1492,10 @@ void loadAllData()
         }
         fclose(fp);
     }
+
     managerCount = 0;
-    fp = fopen("managers.txt", "r");
+    getFilePath(path, "managers.txt");
+    fp = fopen(path, "r");
     if (fp != NULL)
     {
         while (managerCount < MAX_USERS &&
@@ -1117,8 +1507,10 @@ void loadAllData()
         }
         fclose(fp);
     }
+
     customerCount = 0;
-    fp = fopen("customers.txt", "r");
+    getFilePath(path, "customers.txt");
+    fp = fopen(path, "r");
     if (fp != NULL)
     {
         while (customerCount < MAX_USERS &&
@@ -1127,6 +1519,22 @@ void loadAllData()
                       customers[customerCount].password) == 2)
         {
             customerCount++;
+        }
+        fclose(fp);
+    }
+
+    couponCount = 0;
+    getFilePath(path, "coupons.txt");
+    fp = fopen(path, "r");
+    if (fp != NULL)
+    {
+        while (couponCount < MAX_COUPONS &&
+               fscanf(fp, "%19[^|]|%f|%f\n",
+                      coupons[couponCount].code,
+                      &coupons[couponCount].discountPercent,
+                      &coupons[couponCount].minSpend) == 3)
+        {
+            couponCount++;
         }
         fclose(fp);
     }
@@ -1141,9 +1549,11 @@ int ownerLogin()
         printf("Owner Username: ");
         getLine(user, sizeof(user));
         printf("Owner Password: ");
-        getLine(pass, sizeof(pass));
+        getPassword(pass, sizeof(pass));
         if (strcmp(user, "owner") == 0 && strcmp(pass, "owner123") == 0)
         {
+            strcpy(currentUser, user);
+            currentRole = 1;
             return 1;
         }
         printf("Invalid credentials. Attempts remaining: %d\n", 3 - tries);
@@ -1160,10 +1570,12 @@ int managerLogin()
         printf("Manager Username: ");
         getLine(user, sizeof(user));
         printf("Manager Password: ");
-        getLine(pass, sizeof(pass));
+        getPassword(pass, sizeof(pass));
 
         if (strcmp(user, "manager") == 0 && strcmp(pass, "manager123") == 0)
         {
+            strcpy(currentUser, user);
+            currentRole = 2;
             return 1;
         }
         for (i = 0; i < managerCount; i++)
@@ -1171,6 +1583,8 @@ int managerLogin()
             if (strcmp(managers[i].username, user) == 0 &&
                 strcmp(managers[i].password, pass) == 0)
             {
+                strcpy(currentUser, user);
+                currentRole = 2;
                 return 1;
             }
         }
@@ -1188,13 +1602,15 @@ int customerLogin()
         printf("Customer Username: ");
         getLine(user, sizeof(user));
         printf("Customer Password: ");
-        getLine(pass, sizeof(pass));
+        getPassword(pass, sizeof(pass));
 
         for (i = 0; i < customerCount; i++)
         {
             if (strcmp(customers[i].username, user) == 0 &&
                 strcmp(customers[i].password, pass) == 0)
             {
+                strcpy(currentUser, user);
+                currentRole = 3;
                 return 1;
             }
         }
@@ -1223,6 +1639,9 @@ void ownerMenu()
         printf("12. Total Revenue\n");
         printf("13. Lookup Sale / Invoice\n");
         printf("14. Manager Registration\n");
+        printf("15. View All Managers\n");
+        printf("16. Remove Manager\n");
+        printf("17. View All Coupons\n");
         printf(" 0. Logout\n");
         printf("Choose: ");
         choice = getInt();
@@ -1254,9 +1673,17 @@ void ownerMenu()
             lookupSale();
         else if (choice == 14)
             registerManager();
+        else if (choice == 15)
+            viewAllManagers();
+        else if (choice == 16)
+            removeManager();
+        else if (choice == 17)
+            viewAllCoupons();
         else if (choice != 0)
             printf("Invalid choice.\n");
     } while (choice != 0);
+    currentRole = 0;
+    strcpy(currentUser, "");
 }
 
 void managerMenu()
@@ -1264,17 +1691,20 @@ void managerMenu()
     int choice;
     do
     {
-        printf("\n===== MANAGER MENU (Date: %s) =====\n", today);
-        printf("1. Add Product\n");
-        printf("2. Search Product\n");
-        printf("3. View All Stock\n");
-        printf("4. Low-Stock & Expiry Alerts\n");
-        printf("5. New Sale (Cart & Checkout)\n");
-        printf("6. Record Supplier Purchase\n");
-        printf("7. Stock Report\n");
-        printf("8. Low-Stock Reorder List\n");
-        printf("9. Lookup Sale / Invoice\n");
-        printf("0. Logout\n");
+        printf("\n===== MANAGER MENU (%s | Date: %s) =====\n", currentUser, today);
+        printf(" 1. Add Product\n");
+        printf(" 2. Search Product\n");
+        printf(" 3. View All Stock\n");
+        printf(" 4. Low-Stock & Expiry Alerts\n");
+        printf(" 5. New Sale (Cart & Checkout)\n");
+        printf(" 6. Record Supplier Purchase\n");
+        printf(" 7. Stock Report\n");
+        printf(" 8. Low-Stock Reorder List\n");
+        printf(" 9. Lookup Sale / Invoice\n");
+        printf("10. Set / Add Coupon\n");
+        printf("11. View All Coupons\n");
+        printf("12. Remove Coupon\n");
+        printf(" 0. Logout\n");
         printf("Choose: ");
         choice = getInt();
         if (choice == 1)
@@ -1295,9 +1725,17 @@ void managerMenu()
             lowStockReport();
         else if (choice == 9)
             lookupSale();
+        else if (choice == 10)
+            addCoupon();
+        else if (choice == 11)
+            viewAllCoupons();
+        else if (choice == 12)
+            removeCoupon();
         else if (choice != 0)
             printf("Invalid choice.\n");
     } while (choice != 0);
+    currentRole = 0;
+    strcpy(currentUser, "");
 }
 
 void customerMenu()
@@ -1305,11 +1743,13 @@ void customerMenu()
     int choice;
     do
     {
-        printf("\n===== CUSTOMER MENU (Date: %s) =====\n", today);
+        printf("\n===== CUSTOMER MENU (%s | Date: %s) =====\n", currentUser, today);
         printf("1. View All Products\n");
         printf("2. Search Product\n");
-        printf("3. Shop & Checkout (Cart)\n");
-        printf("4. Lookup My Invoice\n");
+        printf("3. View Available Coupons\n");
+        printf("4. Shop & Checkout (Cart)\n");
+        printf("5. My Purchase History\n");
+        printf("6. Lookup My Invoice by Sale ID\n");
         printf("0. Logout\n");
         printf("Choose: ");
         choice = getInt();
@@ -1318,17 +1758,24 @@ void customerMenu()
         else if (choice == 2)
             searchProduct();
         else if (choice == 3)
-            saleMenu();
+            viewAllCoupons();
         else if (choice == 4)
+            saleMenu();
+        else if (choice == 5)
+            myOrderHistory();
+        else if (choice == 6)
             lookupSale();
         else if (choice != 0)
             printf("Invalid choice.\n");
     } while (choice != 0);
+    currentRole = 0;
+    strcpy(currentUser, "");
 }
 
 int main()
 {
     int choice;
+    initDataFolder();
     setTodayDateAuto();
     loadAllData();
 
@@ -1387,6 +1834,6 @@ int main()
     } while (choice != 0);
 
     saveAllData();
-    printf("All data saved. Goodbye!\n");
+    printf("All data saved in '%s/' folder. Goodbye!\n", dataDir);
     return 0;
 }

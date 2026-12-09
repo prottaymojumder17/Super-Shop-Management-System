@@ -1,0 +1,13 @@
+================ CUSTOMER INVOICE ================
+Sale ID  : 1001     Date: 2026-12-09
+Customer : pm
+--------------------------------------------------
+Item                     Qty     Price      Total
+Orange                    22    450.00    9900.00
+--------------------------------------------------
+Subtotal : 9900.00
+Discount : 990.00
+Total    : 8910.00
+Paid     : 10000.00
+Change   : 1090.00
+Thank you for shopping with us!
