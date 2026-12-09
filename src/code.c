@@ -73,6 +73,7 @@ struct CartItem cart[MAX_CART];
 struct User managers[MAX_USERS];
 struct User customers[MAX_USERS];
 struct Coupon coupons[MAX_COUPONS];
+struct User passRequests[MAX_USERS]; // Pending manager password requests
 
 char ownerPass[30] = "owner123";
 int productCount = 0;
@@ -82,6 +83,7 @@ int cartCount = 0;
 int managerCount = 0;
 int customerCount = 0;
 int couponCount = 0;
+int requestCount = 0;
 char today[20];
 char currentUser[30] = "";
 int currentRole = 0; // 1 = Owner, 2 = Manager, 3 = Customer
@@ -1238,17 +1240,38 @@ void changePassword()
     if (currentRole == 1)
     {
         strcpy(ownerPass, newPass);
+        saveAllData();
+        printf("Password changed successfully!\n");
     }
     else if (currentRole == 2)
     {
-        for (i = 0; i < managerCount; i++)
+        // Manager password goes to pending request list for Owner approval
+        int reqIdx = -1;
+        for (i = 0; i < requestCount; i++)
         {
-            if (strcmp(managers[i].username, currentUser) == 0)
+            if (strcmp(passRequests[i].username, currentUser) == 0)
             {
-                strcpy(managers[i].password, newPass);
+                reqIdx = i;
                 break;
             }
         }
+        if (reqIdx != -1)
+        {
+            strcpy(passRequests[reqIdx].password, newPass);
+        }
+        else if (requestCount < MAX_USERS)
+        {
+            strcpy(passRequests[requestCount].username, currentUser);
+            strcpy(passRequests[requestCount].password, newPass);
+            requestCount++;
+        }
+        else
+        {
+            printf("Request queue is full. Try again later.\n");
+            return;
+        }
+        saveAllData();
+        printf("Password change request sent to Owner! It will update once Owner approves.\n");
     }
     else if (currentRole == 3)
     {
@@ -1260,10 +1283,73 @@ void changePassword()
                 break;
             }
         }
+        saveAllData();
+        printf("Password changed successfully!\n");
+    }
+}
+
+void managePasswordRequests()
+{
+    int i, j, choice, action;
+    if (requestCount == 0)
+    {
+        printf("\nNo pending manager password change requests.\n");
+        return;
     }
 
-    saveAllData();
-    printf("Password changed successfully!\n");
+    printf("\n--- Pending Manager Password Requests ---\n");
+    printf("%-5s %-20s %-20s\n", "No", "Manager Username", "Requested Password");
+    printf("------------------------------------------------\n");
+    for (i = 0; i < requestCount; i++)
+    {
+        printf("%-5d %-20s %-20s\n", i + 1, passRequests[i].username, passRequests[i].password);
+    }
+
+    printf("\nEnter Request No to review (0 to cancel): ");
+    choice = getInt();
+    if (choice <= 0 || choice > requestCount)
+    {
+        return;
+    }
+
+    int idx = choice - 1;
+    printf("1. Accept / Approve\n");
+    printf("2. Reject / Delete Request\n");
+    printf("Choose: ");
+    action = getInt();
+
+    if (action == 1)
+    {
+        for (i = 0; i < managerCount; i++)
+        {
+            if (strcmp(managers[i].username, passRequests[idx].username) == 0)
+            {
+                strcpy(managers[i].password, passRequests[idx].password);
+                break;
+            }
+        }
+        for (j = idx; j < requestCount - 1; j++)
+        {
+            passRequests[j] = passRequests[j + 1];
+        }
+        requestCount--;
+        saveAllData();
+        printf("Request approved! Manager password has been updated.\n");
+    }
+    else if (action == 2)
+    {
+        for (j = idx; j < requestCount - 1; j++)
+        {
+            passRequests[j] = passRequests[j + 1];
+        }
+        requestCount--;
+        saveAllData();
+        printf("Password change request rejected and removed.\n");
+    }
+    else
+    {
+        printf("Invalid option.\n");
+    }
 }
 
 void registerManager()
@@ -1489,6 +1575,16 @@ void saveAllData()
         }
         fclose(fp);
     }
+
+    fp = fopen("pass_requests.txt", "w");
+    if (fp != NULL)
+    {
+        for (i = 0; i < requestCount; i++)
+        {
+            fprintf(fp, "%s|%s\n", passRequests[i].username, passRequests[i].password);
+        }
+        fclose(fp);
+    }
 }
 
 void loadAllData()
@@ -1496,8 +1592,8 @@ void loadAllData()
     FILE *fp;
     int j;
 
-    const char *files[] = {"owner.txt", "products.txt", "purchases.txt", "sales.txt", "managers.txt", "customers.txt", "coupons.txt"};
-    for (j = 0; j < 7; j++)
+    const char *files[] = {"owner.txt", "products.txt", "purchases.txt", "sales.txt", "managers.txt", "customers.txt", "coupons.txt", "pass_requests.txt"};
+    for (j = 0; j < 8; j++)
     {
         fp = fopen(files[j], "a");
         if (fp != NULL)
@@ -1543,7 +1639,7 @@ void loadAllData()
                       &purchases[purchaseCount].productId,
                       &purchases[purchaseCount].quantity,
                       purchases[purchaseCount].supplier,
-                      &purchases[purchaseCount].date) == 5)
+                      purchases[purchaseCount].date) == 5)
         {
             purchaseCount++;
         }
@@ -1618,6 +1714,20 @@ void loadAllData()
                       &coupons[couponCount].minSpend) == 3)
         {
             couponCount++;
+        }
+        fclose(fp);
+    }
+
+    requestCount = 0;
+    fp = fopen("pass_requests.txt", "r");
+    if (fp != NULL)
+    {
+        while (requestCount < MAX_USERS &&
+               fscanf(fp, "%29[^|]|%29[^\n]\n",
+                      passRequests[requestCount].username,
+                      passRequests[requestCount].password) == 2)
+        {
+            requestCount++;
         }
         fclose(fp);
     }
@@ -1726,6 +1836,7 @@ void ownerMenu()
         printf("16. Remove Manager\n");
         printf("17. View All Coupons\n");
         printf("18. Change Password\n");
+        printf("19. Password Change Requests (%d pending)\n", requestCount);
         printf(" 0. Logout\n");
         printf("Choose: ");
         choice = getInt();
@@ -1765,6 +1876,8 @@ void ownerMenu()
             viewAllCoupons();
         else if (choice == 18)
             changePassword();
+        else if (choice == 19)
+            managePasswordRequests();
         else if (choice != 0)
             printf("Invalid choice.\n");
     } while (choice != 0);
